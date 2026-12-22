@@ -1,6 +1,7 @@
 """Run MoSE3 on a video (or image folder) and save the predictions.
 
-``--ckpt`` is a folder holding ``model.safetensors`` + ``config.json``, or a Hugging Face repo id.
+``--ckpt`` is a folder holding ``model.safetensors`` + ``config.json``, a Hugging Face repo id, or a training
+checkpoint (``outputs/<run>/ckpts/checkpoint_N``).
 
 One clip from the command line, from a video or from a folder of frames (ordered by file name number):
 
@@ -26,6 +27,7 @@ from typing import Any, Dict
 import imageio.v2 as imageio
 import numpy as np
 import torch
+import yaml
 
 from mose3.models.mose3 import MoSE3
 from mose3.utils.video_io import load_image_dir_clip, load_video_clip
@@ -165,10 +167,24 @@ def save_clip_outputs(out_dir: Path, cfg: Dict[str, Any], payload: Dict[str, Any
     (out_dir / "config.json").write_text(json.dumps(cfg, indent=2))
 
 
+def load_model(ckpt: str) -> MoSE3:
+    weights = Path(ckpt) / "pytorch_model.bin"
+    if not weights.is_file():
+        return MoSE3.from_pretrained(ckpt, strict=True)  # local folder or Hub repo id
+    # training checkpoint: the model settings are in the run's saved config, outputs/<run>/.hydra/config.yaml
+    run_cfg = yaml.safe_load((Path(ckpt).resolve().parents[1] / ".hydra" / "config.yaml").read_text())["model"]
+    model = MoSE3(track_start_layer=run_cfg["track_start_layer"], rigidity_emb_dim=run_cfg["rigidity_emb_dim"],
+                  track_qk_norm=run_cfg["track_qk_norm"])
+    state = torch.load(weights, map_location="cpu", weights_only=True)
+    model.load_state_dict({k.removeprefix("module."): v for k, v in state.items()})
+    return model
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ckpt", required=True,
-                   help="Folder holding model.safetensors + config.json, or a Hugging Face repo id.")
+                   help="Folder holding model.safetensors + config.json, a Hugging Face repo id, "
+                        "or a training checkpoint (outputs/<run>/ckpts/checkpoint_N).")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--video", dest="video_path", help="Input video.")
     src.add_argument("--image_dir", help="Folder of frames, ordered by the numbers in their file names.")
@@ -205,7 +221,7 @@ def main():
 
     device = torch.device(args.device)
     print(f"[load] ckpt={args.ckpt} device={device}")
-    model = MoSE3.from_pretrained(args.ckpt, strict=True).to(device).eval()  # local folder or Hub repo id
+    model = load_model(args.ckpt).to(device).eval()
 
     for i, cfg in enumerate(clips):
         print(f"[{i+1}/{len(clips)}] id={cfg['id']} → {cfg['output_dir']}")

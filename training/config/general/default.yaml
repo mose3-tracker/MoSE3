@@ -1,0 +1,17 @@
+# @package _global_
+# Run name, seed, logging and checkpoints.
+name: mose3
+random_seed: 1111
+
+log:
+    output_dir: outputs/${name}
+    ckpt_dir: ${log.output_dir}/ckpts
+    use_tensorboard: false
+    use_wandb: true      # needs `wandb login`; false: TensorBoard if use_tensorboard, else only log.txt
+    wandb_project: null  # default: the run folder's name
+    ckpt_interval: 2     # epochs
+    max_checkpoints: 5  # most recent checkpoints this run keeps
+
+hydra:
+    run:
+        dir: ${log.output_dir}

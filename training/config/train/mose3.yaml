@@ -1,0 +1,49 @@
+# @package _global_
+# Batch / clip shape, optimizer, LR schedule and the validation loader.
+train:
+    num_epoch: 200
+    iters_per_epoch: 800  # micro-batches per epoch; optimizer steps = this / gradient_accumulation_steps (not a pass over the mix)
+    gradient_accumulation_steps: 1
+    num_workers: 8
+    prefetch_factor: 4    # in-flight items per worker; raise to absorb filesystem stalls
+
+    # per-step clip shape, the same on every rank: frame count, resolution and query frame are drawn per batch
+    image_num_range: [16, 24]
+    max_img_per_gpu: 24   # clips per GPU per step = max_img_per_gpu // frame count
+    random_query_frame: true
+    sync_batch_shapes: true
+    aspect_ratio_range: [0.5, 2.0]
+    pixel_count_range: [100000, 255000]
+    patch_size: 14
+    num_resolution: -1    # -1 = every candidate resolution
+
+    print_freq: 40
+    base_seed: 666        # seeds the sampler and the per-epoch sample draw
+
+    model_dtype: bf16
+    dynamo_backend: null  # e.g. inductor to torch.compile
+    dynamic_compile: true
+
+    clip_grad: 1.0
+    clip_loss: 100        # a step whose loss exceeds this contributes no gradient
+
+    resume: null          # a checkpoint_N folder; default = the latest one in log.ckpt_dir
+    init_from_ckpt: null  # weight-only start from a checkpoint_N folder
+    find_unused_parameters: false
+
+    optimizer:            # AdamW
+        lr: 8e-5
+        weight_decay: 5e-2
+        betas: [0.9, 0.999]
+
+    lr_scheduler:
+        type: WSDLR             # warmup -> constant -> cosine tail
+        total_steps: -1         # set by the trainer to num_epoch * iters_per_epoch
+        warmup_steps: 800
+        final_div_factor: 2000  # final LR = lr / final_div_factor = 4e-8
+        decay_start_epoch: 120  # flat until here, then cosine to the end (-1 = never decay)
+
+test:
+    num_workers: 4
+    prefetch_factor: 2
+    batch_size: 1

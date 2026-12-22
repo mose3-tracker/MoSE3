@@ -92,6 +92,18 @@ class AttentionRope(nn.Module):
         self.rope = rope
 
 
+class QKRMSNorm(nn.Module):
+    """Parameter-free RMS norm of each head's q or k: |q| = |k| = sqrt(head_dim), so every logit is <= sqrt(head_dim)."""
+
+    def __init__(self, eps: float = 1e-6):
+        super().__init__()
+        self.eps = eps
+
+    def forward(self, x: Tensor) -> Tensor:
+        xf = x.float()
+        return (xf * torch.rsqrt(xf.square().mean(dim=-1, keepdim=True) + self.eps)).to(x.dtype)
+
+
 class FlashAttentionRope(AttentionRope):
     """Self-attention with 2D RoPE (Pi3 decoder and the per-task decoders)."""
 

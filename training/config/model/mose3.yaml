@@ -1,0 +1,51 @@
+# @package _global_
+# The model and its training / validation losses.
+model:
+    _target_: training.model.MoSE3ForTraining
+    pi3_weights: yyfz233/Pi3  # Hugging Face repo id or a local model.safetensors
+    track_start_layer: 10
+    rigidity_emb_dim: 16
+    grad_ckpt_start_layer: 0  # gradient-checkpoint every tracking block (-1 = off)
+    track_qk_norm: true       # q/k RMS norm in the track decoder; the released weights were trained without it
+
+loss:
+    train_loss:
+        _target_: training.loss.mose3_loss.MoSE3Loss
+        track_recompose_gt_focal: true  # 3D/SE3 terms decode (pix_norm, z) with the GT focal
+        normalize_by_active_ranks: true # labels-only terms average over the ranks that have labels
+        use_visibility_loss: true
+        visibility_loss_weight: 0.1
+        track_loss_weight: 0.0          # 3D L1 (logged as loss_track_3d either way)
+        track_2d_loss_weight: 1.0
+        track_2d_max_radius: 20.0       # half-diagonals; keeps off-screen GT, cuts the z->0+ tail
+        track_z_loss_weight: 1.0
+        track_grad_loss_weight: 1.0     # query-frame surface term
+        track_temporal_loss_weight: 2.0 # 1st-order temporal term in the query-frame camera
+        rigid_loss_weight: 0.1
+        rigid_contrastive_temp: 0.07
+        rigid_contrastive_max_samples: 4096
+        rigid_affinity_sigma_r: 0.12
+        rigid_affinity_sigma_t: 0.06
+        rigid_affinity_tau: 5.0
+        track_affinity_loss_weight: 0.05
+        track_affinity_sigma: 0.005
+        track_affinity_max_samples: 4096
+        se3_explicit_loss_weight: 1.0
+        anchor_softmax_temp: 0.07
+        se3_est_points: 4096
+        se3_ref_points: 4096
+        se3_horn_eig_min_gap: 1e-4
+        se3_horn_eig_jitter: 1e-6
+        se3_min_points: 8
+        se3_alpha: 20.0
+        se3_land_huber_delta: 0.1
+    # validation: the training loss with these overrides (EPE uses the model's own focal, no collectives in eval)
+    test_overrides:
+        eval_mode: true
+        track_recompose_gt_focal: false
+        normalize_by_active_ranks: false
+        enable_rigid_emb_auc: true
+        emb_metric_rot_tol: 0.1       # radians; same-motion pair threshold
+        emb_metric_trans_tol: 0.05    # meters; same-motion pair threshold
+        emb_metric_pair_points: 1024
+        emb_metric_seed: 0

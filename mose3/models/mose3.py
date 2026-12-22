@@ -3,6 +3,7 @@ from copy import deepcopy
 import torch
 import torch.nn as nn
 from huggingface_hub import PyTorchModelHubMixin
+from torch.utils.checkpoint import checkpoint
 
 from .pi3 import Pi3
 from .layers.block import TrackingBlockRope
@@ -17,12 +18,17 @@ class MoSE3(nn.Module, PyTorchModelHubMixin):
     Load with ``MoSE3.from_pretrained(folder_or_hub_repo_id)``.
     """
 
-    def __init__(self, track_start_layer: int = 10, rigidity_emb_dim: int = 16):
+    def __init__(self,
+                 track_start_layer: int = 10,
+                 rigidity_emb_dim: int = 16,
+                 track_qk_norm: bool = False,
+                 base: Pi3 = None):
         super().__init__()
-        # geometry branch (frozen)
-        self.base = Pi3(pos_type="rope100", decoder_size="large")
+        # geometry branch (frozen). Training passes in a pretrained pi3, so the copies below start from it
+        self.base = base if base is not None else Pi3(pos_type="rope100", decoder_size="large")
         self.base.requires_grad_(False)
         self.track_start_layer = track_start_layer
+        self.grad_ckpt_start_layer = -1  # training only: checkpoint tracking blocks from this index on
 
         # tracking branch: one block per pi3 decoder layer from `track_start_layer` on
         self.tracking_blocks = nn.ModuleList([
@@ -31,7 +37,8 @@ class MoSE3(nn.Module, PyTorchModelHubMixin):
         ])
 
         # point-tracking head (3D tracks + visibility), initialized from pi3's point-map head
-        self.track_decoder = TemporalTrackingDecoder(deepcopy(self.base.point_decoder))
+        # track_qk_norm False = the released weights, which were trained without it
+        self.track_decoder = TemporalTrackingDecoder(deepcopy(self.base.point_decoder), qk_norm=track_qk_norm)
         self.track_head = deepcopy(self.base.point_head)
         self.vis_head = deepcopy(self.base.conf_head)
 
@@ -129,7 +136,10 @@ class MoSE3(nn.Module, PyTorchModelHubMixin):
             t_in = feat_track.reshape(B_N if is_local else B, -1, D)
 
             feat_geom = base.decoder[layer_idx](f_in, xpos=p_cur)
-            feat_track = track_blk(x_track=t_in, x_geom=feat_geom, xpos_track=p_cur, xpos_geom=p_cur)
+            if self.training and 0 <= self.grad_ckpt_start_layer <= i and t_in.requires_grad:
+                feat_track = checkpoint(track_blk, t_in, feat_geom, p_cur, p_cur, use_reentrant=False)
+            else:
+                feat_track = track_blk(x_track=t_in, x_geom=feat_geom, xpos_track=p_cur, xpos_geom=p_cur)
 
             # the heads read the last two layers, concatenated
             if layer_idx + 1 in [len(base.decoder) - 1, len(base.decoder)]:

@@ -41,6 +41,13 @@ Third-party files keep their own licenses (full texts in licenses/):
   mose3/models/layers/camera_head.py
       adapted from marepo, Copyright © Niantic, Inc. 2018. All rights reserved.
       marepo license (non-commercial).
+  training/utils/cropping.py, training/dataset/base/easy_dataset.py, and the
+  crop / depth-to-points code in training/dataset/base/base_dataset.py and training/utils/geometry.py
+      adapted from DUSt3R, Copyright (c) 2024-present Naver Corporation. CC BY-NC-SA 4.0.
+  training/dataset/base/batched_sampler.py
+      adapted from VGGT, Copyright (c) Meta Platforms, Inc. and affiliates. VGGT License.
+  training/utils/alignment.py, weighted_mean in training/loss/track_loss.py
+      adapted from MoGe, Copyright (c) Microsoft Corporation. MIT.
 
 The model weights (which include the Pi3 weights) are released under
 CC BY-NC 4.0: https://creativecommons.org/licenses/by-nc/4.0/

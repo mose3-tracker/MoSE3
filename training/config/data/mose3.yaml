@@ -1,0 +1,87 @@
+# @package _global_
+# Training mix and validation sets. data_dir holds one folder per dataset (see README.md).
+data_dir: data
+
+train_dataset:
+    length: 102400  # clips per pass over the mix; the weights are rescaled to sum to this
+    # the order fixes how the datasets are concatenated (and so which clip each sampler index draws)
+    weights:
+        Kubric: 13000
+        PointOdyssey: 4000
+
+    Kubric:
+        _target_: training.dataset.kubric_dataset.KubricDataset
+        data_root: ${data_dir}/kubric
+        strides: [1, 2, 3, 4]
+        split: 'train'
+        holdout_ratio: 0.01
+        split_seed: 2024
+        frame_num: 8
+        aug_crop: 16
+        transform:
+            _partial_: true
+            _target_: training.dataset.base.transforms.ImgToTensor
+        aug_focal: 0.9
+        mode: 'train'
+        shuffle: false
+        se3_enabled: true
+        min_se3_points: 8
+
+    PointOdyssey:
+        _target_: training.dataset.point_odyssey_dataset.PointOdysseyDataset
+        data_root: ${data_dir}/point_odyssey
+        strides: [1, 2, 3, 4]
+        split: 'train'
+        frame_num: 8
+        aug_crop: 16
+        transform:
+            _partial_: true
+            _target_: training.dataset.base.transforms.ImgToTensor
+        aug_focal: 0.9
+        mode: 'train'
+        shuffle: false
+
+train_dataloader:
+    drop_last: True
+    shuffle: True
+
+test_dataset:
+    datasets:
+        - Kubric
+        - PointOdyssey
+
+    Kubric:
+        _target_: training.dataset.kubric_dataset.KubricDataset
+        data_root: ${data_dir}/kubric
+        strides: [1]
+        split: 'test'
+        holdout_ratio: 0.01
+        split_seed: 2024
+        frame_num: 20
+        resolution:
+            - [504, 504]
+        transform:
+            _partial_: true
+            _target_: training.dataset.base.transforms.ImgToTensor
+        mode: 'test'
+        shuffle: false
+        se3_enabled: true
+        min_se3_points: 8
+
+    PointOdyssey:
+        _target_: training.dataset.point_odyssey_dataset.PointOdysseyDataset
+        data_root: ${data_dir}/point_odyssey
+        split: 'val'
+        num_eval_clips: 4
+        frame_num: 20
+        resolution:
+            - [504, 420]
+        transform:
+            _partial_: true
+            _target_: training.dataset.base.transforms.ImgToTensor
+        mode: 'test'
+        shuffle: false
+
+test_dataloader:
+    drop_last: False
+    shuffle: False

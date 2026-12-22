@@ -4,7 +4,7 @@ from functools import partial
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .attention import FlashAttentionRope
+from .attention import FlashAttentionRope, QKRMSNorm
 from .block import BlockRope, AdaLNBlockRope
 from ..dinov2.layers import Mlp
 
@@ -59,10 +59,11 @@ class TemporalTrackingDecoder(nn.Module):
     Built from a ``TransformerDecoder``: every original block becomes a LOCAL layer (attention
     within a frame, tokens shaped ``(B*N, seq, D)``) followed by a GLOBAL layer (attention across
     all frames, ``(B, N*seq, D)``), so the depth doubles. AdaLN conditioning tells each layer
-    whether a token belongs to the query frame or to a search frame.
+    whether a token belongs to the query frame or to a search frame. ``qk_norm`` adds a parameter-free
+    q/k RMS norm to every block (pi3's point decoder has none), which bounds the attention logits.
     """
 
-    def __init__(self, td: TransformerDecoder, num_conditions: int = 2):
+    def __init__(self, td: TransformerDecoder, num_conditions: int = 2, qk_norm: bool = False):
         super().__init__()
         self.projects = td.projects
         self.linear_out = td.linear_out
@@ -72,6 +73,9 @@ class TemporalTrackingDecoder(nn.Module):
             blocks.append(AdaLNBlockRope(blk, num_conditions=num_conditions))            # local
             blocks.append(AdaLNBlockRope(deepcopy(blk), num_conditions=num_conditions))  # global
         self.blocks = nn.ModuleList(blocks)
+        if qk_norm:
+            for blk in self.blocks:
+                blk.attn.q_norm, blk.attn.k_norm = QKRMSNorm(), QKRMSNorm()
 
     def forward(self, hidden, xpos, N, condition_idx):
         """

@@ -1,0 +1,7 @@
+defaults:
+    - general: default
+    - model: mose3
+    - train: mose3
+    - data: mose3
+    - override hydra/job_logging: custom
+    - _self_

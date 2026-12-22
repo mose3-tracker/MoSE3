@@ -11,13 +11,12 @@
 /checkpoints
 /ckpt
 
-# inference / visualization outputs
+# inference / visualization / training outputs, training data
 /outputs
+/wandb
+/data
 *.mp4
 *.png
 *.ply
 !examples/*.mp4
 !assets/*.png
-
-# development-only checks (need the research repo)
-/dev_tests

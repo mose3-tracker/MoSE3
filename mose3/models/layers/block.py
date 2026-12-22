@@ -75,8 +75,9 @@ class AdaLNBlockRope(nn.Module):
     """BlockRope with adaptive LayerNorm conditioning.
 
     Wraps an existing BlockRope (taking over its submodules) and adds a per-condition
-    (gamma, beta, alpha) modulation on the attention and FFN residual paths. The tracker uses two
-    conditions: 0 = search frame, 1 = query frame.
+    (gamma, beta, alpha) modulation on the attention and FFN residual paths:
+    ``x + (1 + alpha) * attn(norm(x) * (1 + gamma) + beta)``, so all-zero parameters leave the
+    wrapped block unchanged. The tracker uses two conditions: 0 = search frame, 1 = query frame.
     """
 
     def __init__(self, block: BlockRope, num_conditions: int = 2):
@@ -90,23 +91,30 @@ class AdaLNBlockRope(nn.Module):
 
         dim = block.norm1.normalized_shape[0]
         # (num_conditions, 6*D): [gamma1, beta1, alpha1, gamma2, beta2, alpha2]
-        self.adaln_params = nn.Parameter(torch.zeros(num_conditions, 6 * dim))
-        with torch.no_grad():  # identity modulation: gamma = beta = 0, alpha = 1
-            self.adaln_params[:, 2 * dim: 3 * dim] = 1.0
-            self.adaln_params[:, 5 * dim: 6 * dim] = 1.0
+        self.adaln_modulation = nn.Parameter(torch.zeros(num_conditions, 6 * dim))
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        old = state_dict.pop(prefix + "adaln_params", None)
+        if old is not None:  # older checkpoints store the raw gate alpha (identity 1), not 1 + alpha
+            old = old.clone()
+            dim = old.shape[1] // 6
+            old[:, 2 * dim: 3 * dim] -= 1.0
+            old[:, 5 * dim: 6 * dim] -= 1.0
+            state_dict[prefix + "adaln_modulation"] = old
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
     def forward(self, x: Tensor, xpos, condition_idx: Tensor) -> Tensor:
-        params = self.adaln_params[condition_idx]
+        params = self.adaln_modulation[condition_idx]
         if params.dim() == 2:
             # per-frame case: (B*N, 6D) -> (B*N, 1, 6D) to broadcast over the sequence
             params = params.unsqueeze(1)
         gamma1, beta1, alpha1, gamma2, beta2, alpha2 = params.chunk(6, dim=-1)
 
         norm_x = self.norm1(x) * (1 + gamma1) + beta1
-        x = x + self.ls1(self.attn(norm_x, xpos=xpos)) * alpha1
+        x = x + self.ls1(self.attn(norm_x, xpos=xpos)) * (1 + alpha1)
 
         norm_x = self.norm2(x) * (1 + gamma2) + beta2
-        x = x + self.ls2(self.mlp(norm_x)) * alpha2
+        x = x + self.ls2(self.mlp(norm_x)) * (1 + alpha2)
         return x
 
 
